@@ -60,7 +60,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.build.outcome == 'success'
         with:
-          name: ytm-radio
+          name: YtmRadio-Situations
           path: package
 
       - name: Zip for the release

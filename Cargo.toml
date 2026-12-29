@@ -11,8 +11,8 @@ shine-rs = "=0.1.5"
 serde_json = "1"
 base64 = "0.22"
 # Window + embedded Edge (WebView2) that shows YouTube Music.
-wry = "0.48"
-tao = "0.31"
+wry = "=0.48.1"
+tao = "=0.31.1"
 
 [profile.release]
 opt-level = 3

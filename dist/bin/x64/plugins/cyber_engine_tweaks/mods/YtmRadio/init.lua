@@ -1,6 +1,7 @@
 -- YTM Radio: CET side. Talks to ytm-radio.exe (it lives in this same folder) through two small files:
 --   state.txt  written by the app every 0.5 s: what is playing, whether the stream is connected
---   cmd.txt    written by this mod: next / prev / toggle / pause / play / mix / levelon / leveloff
+--   cmd.txt    written by this mod: next / prev / toggle / pause / play / mix / levelon / leveloff /
+--              open <playlist id>;
 -- (CET can only read and write files inside its own mod folder, which is why the app sits here.)
 --
 -- Based on Spot On Radio by Sz4bcsi (SZ4), see LICENSE-SpotOnRadio.txt. The RadioExt handling below (song name in the
@@ -54,6 +55,8 @@ local Radio = {
     ramp = nil,
     lastPrestart = -100,
     cmdCounter = 0,
+    cmdQueue = {},
+    lastCmdAt = -100,
 }
 
 -- ---------------------------------------------------------------- pure helpers
@@ -71,8 +74,8 @@ local function split(s, sep)
     end
 end
 
--- state.txt: v1 playing seq title artist album clients stream_down tick leveling (tab separated; the last field is
--- missing when the app is an older version)
+-- state.txt: v1 playing seq title artist album clients stream_down tick leveling opened (tab separated; the last
+-- fields are missing when the app is an older version)
 function Radio.parseState(line)
     if type(line) ~= 'string' then return nil end
     line = string.gsub(line, '[\r\n]+$', '')
@@ -81,7 +84,7 @@ function Radio.parseState(line)
     return {
         playing = f[2] == '1', seq = tonumber(f[3]) or 0, title = f[4], artist = f[5], album = f[6],
         clients = tonumber(f[7]) or 0, streamDown = f[8] == '1', tick = tonumber(f[9]) or 0,
-        leveling = f[10] == '1',
+        leveling = f[10] == '1', opened = f[11], -- the last playlist it opened for us, '' while it is opening one
     }
 end
 
@@ -126,10 +129,20 @@ local function writeFile(name, text)
     end)
 end
 
--- The app runs a command when the file content changes, so every command is different from the last one.
-local function sendCmd(name)
+-- The app runs a command when the file content changes, so every command is different from the last one. It looks every
+-- 0.2 s, so commands that come quickly one after the other wait in line instead of overwriting each other.
+local CMD_GAP = 0.3
+
+function Radio.flushCmd()
+    if #Radio.cmdQueue == 0 or Radio.uptime - Radio.lastCmdAt < CMD_GAP then return end
     Radio.cmdCounter = Radio.cmdCounter + 1
-    writeFile('cmd.txt', string.format('%d:%.3f:%s', Radio.cmdCounter, Radio.uptime, name))
+    Radio.lastCmdAt = Radio.uptime
+    writeFile('cmd.txt', string.format('%d:%.3f:%s', Radio.cmdCounter, Radio.uptime, table.remove(Radio.cmdQueue, 1)))
+end
+
+local function sendCmd(name)
+    Radio.cmdQueue[#Radio.cmdQueue + 1] = name
+    Radio.flushCmd()
 end
 
 function Radio.setLeveling(value)
@@ -374,7 +387,8 @@ function Radio.updatePause(poll)
             station.volume = 0
             pcall(station.updateVolume, station, -1)
         end
-        if Radio.alive and Radio.st and Radio.st.playing then
+        -- (A playlist that is being opened counts as playing: it is about to.)
+        if Radio.alive and Radio.st and (Radio.st.playing or Radio.auto.pending) then
             Radio.pausedByUs = true
             sendCmd('pause')
         end
@@ -434,6 +448,235 @@ function Radio.setBoost(pct)
     if station.channels[-1] then pcall(station.updateVolume, station, -1) end
 end
 
+-- ---------------------------------------------------------------- playlists by situation
+-- Opens a playlist for what the player is doing: a fight, driving by day, driving by night, or on foot. Only reads the
+-- game; nothing in it is changed. Needs the ytm-radio.exe that knows the "open" command (see st.opened).
+
+local SITUATIONS = {
+    { key = 'combat', label = 'Combat' },
+    { key = 'drive', label = 'Driving (day)' },
+    { key = 'night', label = 'Driving (night)' },
+    { key = 'foot', label = 'On foot' },
+}
+local SITUATIONS_FILE = 'situations.txt'
+local COMBAT_IN_SECONDS = 1     -- a fight counts after this long
+local PLACE_SECONDS = 5         -- in or out of a vehicle counts after this long
+local WAIT_MIN, WAIT_MAX = 3, 30
+local OPEN_QUIET_SECONDS = 2.5  -- right after a command state.txt may still show the playlist before it
+local OPEN_RETRY_SECONDS = 25   -- the app tries for up to about 20 s by itself
+
+Radio.sit = { enabled = false, wait = 8, nightStart = 20, nightEnd = 6, links = {} }
+Radio.auto = { inFor = 0, outFor = 0, placeFor = 0 }
+Radio.drafts = {}
+
+-- The playlist id in a YouTube (Music) link, or a bare id. nil if there is none.
+function Radio.playlistId(text)
+    text = string.gsub(text or '', '%s', '')
+    local id = string.match(text, '[?&]list=([%w_-]+)') or string.match(text, '^[%w_-]+$')
+    if id and #id >= 10 and #id <= 64 then return id end
+    return nil
+end
+
+function Radio.isNight(hour, from, to)
+    if from <= to then return hour >= from and hour < to end
+    return hour >= from or hour < to
+end
+
+function Radio.situationsText()
+    local s = Radio.sit
+    local out = { 'enabled=' .. (s.enabled and '1' or '0'), 'wait=' .. s.wait,
+        'nightstart=' .. s.nightStart, 'nightend=' .. s.nightEnd }
+    for _, it in ipairs(SITUATIONS) do out[#out + 1] = it.key .. '=' .. (s.links[it.key] or '') end
+    return table.concat(out, '\n') .. '\n'
+end
+
+function Radio.loadSituations()
+    local v = {}
+    for key, value in string.gmatch(readFile(SITUATIONS_FILE) or '', '(%w+)=([^\r\n]*)') do v[key] = value end
+    local function int(text, low, high, default)
+        local n = tonumber(text)
+        return n and math.max(low, math.min(high, math.floor(n))) or default
+    end
+    local s = Radio.sit
+    s.enabled = v.enabled == '1'
+    s.wait = int(v.wait, WAIT_MIN, WAIT_MAX, s.wait)
+    s.nightStart = int(v.nightstart, 0, 23, s.nightStart)
+    s.nightEnd = int(v.nightend, 0, 23, s.nightEnd)
+    for _, it in ipairs(SITUATIONS) do
+        s.links[it.key] = Radio.playlistId(v[it.key])
+        Radio.drafts[it.key] = s.links[it.key] or ''
+    end
+end
+
+function Radio.saveSituations()
+    if not writeFile(SITUATIONS_FILE, Radio.situationsText()) then note('could not save the playlist settings') end
+end
+
+-- What the game says right now. A read that fails counts as "no".
+function Radio.readSituation()
+    local now = { inGame = Radio.inGame(), gamePaused = Radio.flags.gamePaused }
+    if not now.inGame then return now end
+    local combat = try(function()
+        local defs = Game.GetAllBlackboardDefs().PlayerStateMachine
+        local bb = Game.GetBlackboardSystem():GetLocalInstanced(Game.GetPlayer():GetEntityID(), defs)
+        now.dead = bb:GetInt(defs.Vitals) ~= 0
+        return bb:GetInt(defs.Combat)
+    end)
+    now.combatKnown = combat ~= nil
+    now.combat = combat == 1 -- gamePSMCombat: 1 in combat, 2 out of combat, 3 stealth
+    now.vehicle = try(function() return Game.GetMountedVehicle(Game.GetPlayer()) ~= nil end) == true
+    now.hour = try(function() return Game.GetTimeSystem():GetGameTime():Hours() end)
+    return now
+end
+
+-- Moves the timers on by dt and returns the situation that holds (a SITUATIONS key), or nil while there is none.
+-- `seq` changes with every song.
+function Radio.stepSituation(dt, now, seq, listening)
+    local a, s = Radio.auto, Radio.sit
+    if not now.inGame then -- loading screen or main menu: start afresh afterwards
+        a.fight, a.place, a.night, a.situation = nil, nil, nil, nil
+        return nil
+    end
+    if now.gamePaused or now.dead then return a.situation end
+
+    if a.fight == nil then a.fight, a.inFor, a.outFor = now.combat, 0, 0 end
+    if now.combat then
+        a.inFor, a.outFor = a.inFor + dt, 0
+        if a.inFor >= COMBAT_IN_SECONDS then a.fight = true end
+    else
+        a.inFor, a.outFor = 0, a.outFor + dt
+        if a.outFor >= s.wait then a.fight = false end
+    end
+
+    local place = now.vehicle and 'vehicle' or 'foot'
+    if a.place == nil then a.place = place end
+    a.placeFor = place ~= a.place and a.placeFor + dt or 0
+    if a.placeFor >= PLACE_SECONDS then a.place, a.placeFor = place, 0 end
+
+    local night = now.hour ~= nil and Radio.isNight(now.hour, s.nightStart, s.nightEnd)
+    if a.night == nil then a.night = night end
+    if night == a.night then
+        a.nightSeq = nil
+    else -- day and night change over while driving: let the song that is playing finish
+        a.nightSeq = a.nightSeq or seq
+        local driving = a.situation == 'drive' or a.situation == 'night'
+        if not (driving and a.place == 'vehicle' and listening) or seq ~= a.nightSeq then
+            a.night, a.nightSeq = night, nil
+        end
+    end
+
+    a.situation = a.fight and 'combat' or a.place == 'foot' and 'foot' or a.night and 'night' or 'drive'
+    return a.situation
+end
+
+function Radio.openPlaylist(id, tries)
+    Radio.auto.pending = { id = id, at = Radio.uptime, tries = tries or 1 }
+    Radio.auto.failed = nil
+    sendCmd('open ' .. id .. ';')
+end
+
+-- Did the app open what we asked for? Once more if not, then leave it.
+function Radio.checkOpened(st)
+    local a = Radio.auto
+    local p = a.pending
+    if not p then return end
+    local waited = Radio.uptime - p.at
+    if waited >= OPEN_QUIET_SECONDS and st.opened == p.id then
+        a.pending = nil
+    elseif waited >= OPEN_RETRY_SECONDS then
+        if p.tries < 2 then
+            note('playlist did not open, trying once more')
+            Radio.openPlaylist(p.id, p.tries + 1)
+        else
+            note('playlist did not open: ' .. p.id)
+            a.pending, a.failed = nil, p.id
+        end
+    end
+end
+
+-- Every poll while the app is running.
+function Radio.updateSituation(dt, st)
+    local a, s = Radio.auto, Radio.sit
+    if st.opened == nil then return end -- the original ytm-radio.exe: it cannot open playlists
+    Radio.checkOpened(st)
+    local station = Radio.hooked
+    local tuned = station ~= nil and station.channels[-1] == true
+    local listening = tuned and not Radio.paused and (st.playing or a.pending ~= nil)
+    a.now = Radio.readSituation()
+    local situation = Radio.stepSituation(dt, a.now, st.seq, listening)
+    if not s.enabled then
+        a.applied = nil
+        return
+    end
+    if not listening or not situation or a.now.gamePaused or a.now.dead then return end
+    local id = s.links[situation]
+    if not id or id == a.applied then return end -- no playlist for this: keep what is playing
+    if a.applied == nil and st.opened == id then -- still on from before (the mod or the game was restarted)
+        a.applied = id
+        return
+    end
+    a.applied = id
+    note('situation: ' .. situation)
+    Radio.openPlaylist(id)
+end
+
+function Radio.situationStatus(st)
+    local a, s = Radio.auto, Radio.sit
+    local now = a.now
+    if not now or not now.inGame then return 'Now: not in the game world' end
+    local text = 'Now: '
+    for _, it in ipairs(SITUATIONS) do if it.key == a.situation then text = text .. it.label end end
+    if not now.combatKnown then return text .. ' (cannot read the combat state)' end
+    if a.fight and not now.combat then
+        text = text .. string.format(' (fight over, switching in %d s)', math.max(0, math.ceil(s.wait - a.outFor)))
+    elseif a.placeFor > 0 then
+        text = text .. string.format(' (vehicle change, %d s)', math.max(0, math.ceil(PLACE_SECONDS - a.placeFor)))
+    elseif a.nightSeq then
+        text = text .. ' (changes after this song)'
+    end
+    if a.pending then return text .. ' - opening the playlist...' end
+    if a.failed then return text .. ' - the playlist did not open. Is it Private? Make it Unlisted.' end
+    return text
+end
+
+function Radio.drawSituations(st)
+    if not ImGui.CollapsingHeader('Playlists by situation') then return end
+    if st.opened == nil then
+        ImGui.TextWrapped('This needs the newer ytm-radio.exe that came with this version of the mod. '
+            .. 'Close the player window and start the ytm-radio.exe in this mod folder.')
+        return
+    end
+    local s, changed = Radio.sit, false
+    local on, pressed = ImGui.Checkbox('Switch playlists by situation', s.enabled)
+    if pressed then s.enabled, changed = on, true end
+    ImGui.TextWrapped(Radio.situationStatus(st))
+    ImGui.TextWrapped('Paste a YouTube Music playlist link in each box. An empty box means: do not switch for this.')
+    for _, it in ipairs(SITUATIONS) do
+        ImGui.Text(it.label)
+        local text, edited = ImGui.InputText('##link_' .. it.key, Radio.drafts[it.key] or '', 300)
+        if edited then
+            Radio.drafts[it.key] = text
+            local id = Radio.playlistId(text)
+            if id ~= s.links[it.key] then s.links[it.key], changed = id, true end
+        end
+        if s.links[it.key] then
+            ImGui.SameLine()
+            if ImGui.Button('Play now##' .. it.key) then Radio.openPlaylist(s.links[it.key]) end
+        elseif (Radio.drafts[it.key] or '') ~= '' then
+            ImGui.Text('That is not a playlist link.')
+        end
+    end
+    local value, moved = ImGui.SliderInt('Seconds to wait after a fight', s.wait, WAIT_MIN, WAIT_MAX)
+    if moved then s.wait, changed = value, true end
+    value, moved = ImGui.SliderInt('Night starts (hour)', s.nightStart, 0, 23)
+    if moved then s.nightStart, changed = value, true end
+    value, moved = ImGui.SliderInt('Night ends (hour)', s.nightEnd, 0, 23)
+    if moved then s.nightEnd, changed = value, true end
+    if changed then Radio.saveSituations() end
+end
+
+-- ---------------------------------------------------------------- polling and window
+
 -- Read state.txt: the app is running as long as its tick keeps changing.
 function Radio.readState()
     local st = Radio.parseState(readFile('state.txt'))
@@ -450,13 +693,17 @@ function Radio.readState()
     return st
 end
 
-function Radio.refresh()
+function Radio.refresh(dt)
     if Radio.boostDirty and Radio.uptime - Radio.boostDirty > 1 then Radio.saveBoost() end
     local st = Radio.readState()
     Radio.st = st
     Radio.updatePause(true)
-    if not st or not Radio.alive then return end
+    if not st or not Radio.alive then
+        Radio.auto.applied, Radio.auto.pending = nil, nil
+        return
+    end
     Radio.keepStreamWarm(st)
+    Radio.updateSituation(dt, st)
 
     -- Once per song (also while paused, so the widget is right when you tune in). Retry until RadioExt is up.
     if st.seq ~= Radio.shownSeq then
@@ -511,6 +758,8 @@ function Radio.draw()
     local boost, moved = ImGui.DragInt('Loudness boost', Radio.boost, 1, BOOST_MIN, BOOST_MAX, '%d%%')
     if moved then Radio.setBoost(boost) end
     ImGui.TextWrapped('On top of the game slider. 250% is the loudness of the music itself.')
+    ImGui.Separator()
+    Radio.drawSituations(st)
 end
 
 -- ---------------------------------------------------------------- CET wiring
@@ -524,6 +773,7 @@ registerInput('ytm_mix', 'YTM Radio: Start a mix from this song', function(down)
 registerForEvent('onInit', function()
     Radio.loadBoost()
     Radio.loadAutoPause()
+    Radio.loadSituations()
     print('[YtmRadio] ready')
 end)
 
@@ -533,12 +783,14 @@ registerForEvent('onOverlayClose', function() Radio.open = false end)
 registerForEvent('onUpdate', function(dt)
     Radio.uptime = Radio.uptime + dt
     Radio.inGameNow = nil
+    Radio.flushCmd()
     Radio.stepRamp(dt)
     Radio.updatePause(false)
     Radio.poll = Radio.poll + dt
     if Radio.poll < 0.5 then return end
+    local elapsed = Radio.poll
     Radio.poll = 0
-    Radio.refresh()
+    Radio.refresh(elapsed)
 end)
 
 registerForEvent('onDraw', function()

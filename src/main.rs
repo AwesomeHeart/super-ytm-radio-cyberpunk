@@ -36,6 +36,23 @@ const INJECT: &str = include_str!("inject.js");
 /// `mix` starts a song mix from the track that is playing; `levelon` / `leveloff` switch the loudness leveler.
 const COMMANDS: [&str; 8] = ["next", "prev", "toggle", "pause", "play", "mix", "levelon", "leveloff"];
 
+/// The one command with a value, `open <playlist id>;`, as the script to run in the page. The id goes into a script, so
+/// only the characters a YouTube id can have are let through. The `;` marks the end: a half-written id is not run.
+fn open_script(command: &str) -> Option<String> {
+    let id = command.strip_prefix("open ")?.strip_suffix(';')?;
+    let ok = (10..=64).contains(&id.len()) && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_');
+    ok.then(|| format!("window.__ytmOpen && window.__ytmOpen('{id}')"))
+}
+
+/// The script for a line of `cmd.txt` (`<anything>:<anything>:<command>`), or `None` if it is not a known command.
+fn command_script(line: &str) -> Option<String> {
+    let name = line.trim().splitn(3, ':').nth(2)?;
+    if COMMANDS.contains(&name) {
+        return Some(format!("window.__ytmCmd && window.__ytmCmd('{name}')"));
+    }
+    open_script(name)
+}
+
 enum UserEvent {
     Eval(String),
 }
@@ -48,6 +65,8 @@ struct Song {
     playing: bool,
     /// The loudness leveler in the page is on.
     leveling: bool,
+    /// The last playlist the page opened for the game (empty: none, or one is being opened).
+    opened: String,
     /// Increases whenever the song changes; the CET mod announces each value once.
     seq: u64,
 }
@@ -124,6 +143,7 @@ fn handle_ipc(body: &str, pcm: &stream::Pcm, song: &Mutex<Song>) {
         s.album = album;
         s.playing = v.get("p").and_then(serde_json::Value::as_bool).unwrap_or(false);
         s.leveling = v.get("lv").and_then(serde_json::Value::as_bool).unwrap_or(false);
+        s.opened = text("pl");
     } else if let Some(text) = body.strip_prefix("L:") {
         log::info!("page: {text}");
     }
@@ -135,12 +155,12 @@ fn clean(s: &str) -> String {
     s.replace(['\t', '\r', '\n'], " ")
 }
 
-/// `v1 playing seq title artist album clients stream_down tick leveling` (tab separated). `tick` grows every write, so
-/// the CET mod can tell that this app is still running. `leveling` (last field) was added later; the CET mod accepts
-/// a line without it.
-fn write_state(dir: &Path, song: &Song, clients: usize, stream_down: bool, tick: u64) {
-    let line = format!(
-        "v1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
+/// `v1 playing seq title artist album clients stream_down tick leveling opened` (tab separated). `tick` grows every
+/// write, so the CET mod can tell that this app is still running. `leveling` and `opened` were added later; the CET mod
+/// accepts a line without them.
+fn state_line(song: &Song, clients: usize, stream_down: bool, tick: u64) -> String {
+    format!(
+        "v1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}",
         u8::from(song.playing),
         song.seq,
         clean(&song.title),
@@ -149,8 +169,13 @@ fn write_state(dir: &Path, song: &Song, clients: usize, stream_down: bool, tick:
         clients,
         u8::from(stream_down),
         tick,
-        u8::from(song.leveling)
-    );
+        u8::from(song.leveling),
+        clean(&song.opened)
+    )
+}
+
+fn write_state(dir: &Path, song: &Song, clients: usize, stream_down: bool, tick: u64) {
+    let line = state_line(song, clients, stream_down, tick);
     // Written next to the target and renamed, so the game never reads half a line. A failed rename (the game has
     // the file open at that very moment) is simply tried again half a second later.
     let tmp = dir.join("state.tmp");
@@ -173,14 +198,11 @@ fn spawn_command_watcher(dir: PathBuf, proxy: EventLoopProxy<UserEvent>) {
             if text == last {
                 continue;
             }
-            let name = text.trim().splitn(3, ':').nth(2).unwrap_or("");
             // An unknown or half-written command is ignored and read again on the next round.
-            if !COMMANDS.contains(&name) {
-                continue;
-            }
-            last = text.clone();
-            log::info!("command from the game: {name}");
-            let _ = proxy.send_event(UserEvent::Eval(format!("window.__ytmCmd && window.__ytmCmd('{name}')")));
+            let Some(script) = command_script(&text) else { continue };
+            log::info!("command from the game: {}", text.trim().splitn(3, ':').nth(2).unwrap_or(""));
+            last = text;
+            let _ = proxy.send_event(UserEvent::Eval(script));
         }
     });
 }
@@ -257,4 +279,54 @@ fn main() {
             _ => {}
         }
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn known_commands_run() {
+        assert_eq!(command_script("3:12.500:pause").as_deref(), Some("window.__ytmCmd && window.__ytmCmd('pause')"));
+        assert_eq!(command_script("3:12.500:nonsense"), None);
+        assert_eq!(command_script(""), None);
+        assert_eq!(command_script("3:12.5"), None);
+    }
+
+    #[test]
+    fn open_takes_a_playlist_id() {
+        assert_eq!(
+            command_script("4:1.000:open PLexample012_test-id;").as_deref(),
+            Some("window.__ytmOpen && window.__ytmOpen('PLexample012_test-id')")
+        );
+    }
+
+    #[test]
+    fn open_refuses_anything_else() {
+        for bad in [
+            "open ;",
+            "open PLshort;",
+            "open PLexample012_test-id", // no end mark: half-written
+            "open PLexample012');alert('x;",
+            "open PLexample012 abcdefg;",
+            "open PLexample012\u{e9}abcdef;",
+        ] {
+            assert_eq!(command_script(&format!("1:2:{bad}")), None, "{bad}");
+        }
+        assert_eq!(command_script(&format!("1:2:open {};", "a".repeat(65))), None);
+    }
+
+    #[test]
+    fn state_line_ends_with_the_opened_playlist() {
+        let song = Song { title: "A\tB".into(), playing: true, seq: 7, opened: "PLabc".into(), ..Song::default() };
+        assert_eq!(state_line(&song, 1, false, 9), "v1\t1\t7\tA B\t\t\t1\t0\t9\t0\tPLabc");
+    }
+
+    #[test]
+    fn page_message_sets_the_opened_playlist() {
+        let (pcm, song) = (stream::Pcm::default(), Mutex::new(Song::default()));
+        handle_ipc(r#"M:{"t":"T","a":"A","al":"","p":true,"lv":true,"pl":"PLabc"}"#, &pcm, &song);
+        assert_eq!(lock(&song).opened, "PLabc");
+        assert!(lock(&song).playing);
+    }
 }

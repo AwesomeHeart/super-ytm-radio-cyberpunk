@@ -3,6 +3,7 @@
 // - evens out the loudness between songs (leveler, on by default, can be switched off from the game)
 // - reports the song (title / artist / album / playing / leveler on) once a second
 // - exposes window.__ytmCmd(name) so the app can press next / previous / play-pause / start a mix / switch the leveler
+// - exposes window.__ytmOpen(id) so the app can open a playlist (shuffled, repeating, without a page reload)
 // Messages to the app go through window.ipc.postMessage(string):
 //   "A:<base64 of interleaved little-endian 16-bit stereo PCM, 44.1 kHz>"   audio
 //   "M:<json>"                                                               song info
@@ -202,6 +203,7 @@
       art: art,
       p: !!v && !v.paused && !v.ended,
       lv: levelOn,
+      pl: opened,
     }));
   }, 1000);
 
@@ -248,6 +250,116 @@
     location.assign('https://music.youtube.com/watch?v=' + id + '&list=RDAMVM' + id);
   }
 
+  // ------------------------------------------------------------ open a playlist (asked for by the game)
+  // Opens a playlist shuffled, through the page's own navigation, so the page does not reload (and cannot ask "Leave
+  // site?"). The song is paused first. If the page's navigation is missing or does nothing, the page is reloaded on the
+  // playlist's address instead, and the job is picked up again after the reload.
+  const PLAYLIST_ID = /^[A-Za-z0-9_-]{10,64}$/;
+  const OPEN_KEY = 'ytmRadioOpen';       // a job that is waiting for a page reload
+  const OPENED_KEY = 'ytmRadioOpened';   // the last playlist that was opened with success
+  const OPEN_TICK_MS = 250;
+  const OPEN_NAV_MS = 7000;              // the page's own navigation gets this long before the reload is tried
+  const OPEN_GIVE_UP_MS = 20000;
+  const OPEN_SETTLE_MS = 3000;           // keep "repeat all" on this long: the page resets it with every new queue
+  const SHUFFLE = 'wAEB8gECKAE%3D';      // what YouTube Music itself sends for "shuffle play"
+
+  let opening = null;
+  let opened = '';
+  try { opened = sessionStorage.getItem(OPENED_KEY) || ''; } catch (e) { /* ignore */ }
+
+  function setOpened(id) {
+    opened = id;
+    try { sessionStorage.setItem(OPENED_KEY, id); } catch (e) { /* ignore */ }
+  }
+
+  // The lists are short, and without this YouTube Music goes on with songs of its own choice when one ends.
+  function repeatAll() {
+    const bar = document.querySelector('ytmusic-player-bar');
+    const button = bar && bar.querySelector('.repeat');
+    const mode = bar && (bar.getAttribute('repeat-mode') || bar.repeatMode);
+    if (button && mode && mode !== 'ALL') button.click();
+  }
+
+  function navigateTo(id) {
+    const app = document.querySelector('ytmusic-app');
+    const ctl = [app && app.polymerController, app && app.inst, app].find(
+      (c) => c && typeof c.handleNavigationEndpoint === 'function');
+    if (!ctl) return false;
+    try {
+      ctl.handleNavigationEndpoint({ watchPlaylistEndpoint: { playlistId: id, params: SHUFFLE } });
+      return true;
+    } catch (e) {
+      post('L:open: the page refused to navigate: ' + e);
+      return false;
+    }
+  }
+
+  function reloadInto(job) {
+    post('L:open: falling back to a page reload for ' + job.id);
+    opening = null;
+    try {
+      sessionStorage.setItem(OPEN_KEY, JSON.stringify({ id: job.id, at: Date.now(), paused: job.paused }));
+    } catch (e) { /* ignore: the playlist still opens, it just may not start by itself */ }
+    location.assign('https://music.youtube.com/watch?list=' + job.id);
+  }
+
+  function follow(job) {
+    if (opening !== job) return; // a newer request took over
+    const waited = Date.now() - job.at;
+    const video = document.querySelector('video');
+    const there = new URLSearchParams(location.search).get('list') === job.id;
+    if (there && !job.thereAt) job.thereAt = Date.now();
+
+    if (!job.doneAt) {
+      if (!there && !job.reloaded && waited > OPEN_NAV_MS) { reloadInto(job); return; }
+      if (waited > OPEN_GIVE_UP_MS) {
+        post('L:open: gave up on ' + job.id + ' (' + (there ? 'it does not start playing' : 'it does not open') + ')');
+        opening = null;
+        return;
+      }
+      if (there && video) {
+        // Do not press play while the player still holds the old song (3 s: it may really be the same song).
+        const now = currentVideoId();
+        const fresh = (now && now.id !== job.from) || Date.now() - job.thereAt > 3000;
+        if (fresh && video.paused && !job.paused) video.play().catch(() => {});
+        if (fresh && (job.paused || (!video.paused && video.currentTime > 0))) {
+          job.doneAt = Date.now();
+          setOpened(job.id);
+          post('L:open: ' + job.id + ' is on after ' + waited + ' ms' + (job.reloaded ? ' (page reload)' : ''));
+        }
+      }
+    }
+    // The game was paused while the playlist was loading: the page starts playing by itself, so stop it again.
+    if (there && job.paused && video && !video.paused) video.pause();
+    if (job.doneAt) {
+      repeatAll();
+      if (Date.now() - job.doneAt > OPEN_SETTLE_MS) { opening = null; return; }
+    }
+    setTimeout(() => follow(job), OPEN_TICK_MS);
+  }
+
+  window.__ytmOpen = function (id) {
+    if (typeof id !== 'string' || !PLAYLIST_ID.test(id)) { post('L:open: not a playlist id'); return; }
+    const video = document.querySelector('video');
+    const now = currentVideoId();
+    const job = { id, at: Date.now(), from: now ? now.id : '', paused: false, reloaded: false, thereAt: 0, doneAt: 0 };
+    opening = job;
+    setOpened('');
+    post('L:open: ' + id);
+    if (video && !video.paused) video.pause();
+    if (navigateTo(id)) setTimeout(() => follow(job), OPEN_TICK_MS); else reloadInto(job);
+  };
+
+  // After a reload that reloadInto() asked for.
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(OPEN_KEY) || 'null');
+    sessionStorage.removeItem(OPEN_KEY);
+    if (saved && PLAYLIST_ID.test(saved.id) && Date.now() - saved.at < OPEN_GIVE_UP_MS) {
+      opening = { id: saved.id, at: Date.now(), from: '', paused: !!saved.paused, reloaded: true, thereAt: 0, doneAt: 0 };
+      follow(opening);
+    }
+  } catch (e) { /* ignore */ }
+
   window.__ytmCmd = function (name) {
     const v = document.querySelector('video');
     switch (name) {
@@ -261,9 +373,11 @@
         if (!click('#play-pause-button') && v) { if (v.paused) v.play(); else v.pause(); }
         break;
       case 'pause':
+        if (opening) opening.paused = true;
         if (v && !v.paused) v.pause();
         break;
       case 'play':
+        if (opening) opening.paused = false;
         if (v && v.paused) v.play();
         break;
       case 'mix':

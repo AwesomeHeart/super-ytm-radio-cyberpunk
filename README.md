@@ -11,6 +11,22 @@ game's radio (RadioExt): **54.5 YTM Radio**.
 > code was AI-generated, it works for me, and it may have bugs I have not met yet. The full source is in this
 > repository, so you can read exactly what it does before running it.
 
+## This fork: playlists by situation
+
+This is a changed copy of **[YTM Radio by NoxJohann](https://github.com/Noxjohann/ytm-radio-cyberpunk)**. It adds one
+thing: the station can open a different YouTube Music playlist for what you are doing: **a fight, driving by day,
+driving by night, or on foot**. The additions were also written with Claude. The original mod and its credits are below.
+
+- Turn it on in the CET window under **Playlists by situation**, and paste a playlist link in each box. An empty box
+  means "do not switch for this". Playlists should be **Unlisted** or **Public** (Private ones only open if you are
+  signed in to the right account in the player window).
+- After a fight it waits (8 seconds by default) before it switches, so short gaps in a fight change nothing.
+- Playlists open shuffled and repeat. There are about 1 to 3 seconds of silence at each switch.
+- It only reads the game (combat state, vehicle, clock). It changes no gameplay.
+- The settings are in `situations.txt` in the mod folder.
+- Use the `ytm-radio.exe` and `init.lua` from the same download. `luajit tests/situations_test.lua` runs the tests of
+  the switching logic.
+
 ## Credits: based on Spot On Radio
 
 YTM Radio is **based on [Spot On Radio](https://www.nexusmods.com/cyberpunk2077/mods/34305?tab=description) by
