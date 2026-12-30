@@ -1,0 +1,3 @@
+cargo test exit code: 0
+cargo build exit code: 0
+commit fae8cfc3491c4da134f4b84b230184ae6a208124

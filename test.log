@@ -1,0 +1,227 @@
+    Updating crates.io index
+     Locking 297 packages to highest compatible versions
+      Adding base64 v0.22.1 (available: v0.23.1)
+      Adding generic-array v0.14.7 (available: v0.14.9)
+      Adding shine-rs v0.1.5 (available: v0.1.6)
+      Adding tao v0.31.1 (available: v0.38.1)
+      Adding toml v0.8.2 (available: v0.8.23)
+      Adding toml_datetime v0.6.3 (available: v0.6.11)
+      Adding toml_edit v0.20.2 (available: v0.20.7)
+      Adding webkit2gtk v2.0.1 (available: v2.0.2)
+      Adding webkit2gtk-sys v2.0.1 (available: v2.0.2)
+      Adding wry v0.48.1 (available: v0.58.3)
+ Downloading crates ...
+  Downloaded scopeguard v1.2.0
+  Downloaded cookie v0.18.4
+  Downloaded bitflags v2.13.3
+  Downloaded base64 v0.22.1
+  Downloaded bytes v1.12.2
+  Downloaded crossbeam-utils v0.8.23
+  Downloaded form_urlencoded v1.2.3
+  Downloaded cfg-if v1.0.5
+  Downloaded log v0.4.35
+  Downloaded displaydoc v0.2.7
+  Downloaded quote v1.0.47
+  Downloaded dpi v0.1.2
+  Downloaded crossbeam-channel v0.5.17
+  Downloaded icu_collections v2.4.0
+  Downloaded dunce v1.0.5
+  Downloaded time-core v0.1.9
+  Downloaded version_check v0.9.5
+  Downloaded powerfmt v0.2.1
+  Downloaded zmij v1.0.23
+  Downloaded icu_normalizer_data v2.4.0
+  Downloaded thiserror v2.0.27
+  Downloaded yoke-derive v0.8.4
+  Downloaded once_cell v1.21.4
+  Downloaded writeable v0.6.4
+  Downloaded deranged v0.5.9
+  Downloaded hound v3.5.1
+  Downloaded lock_api v0.4.14
+  Downloaded smallvec v1.16.7
+  Downloaded icu_locale_core v2.4.0
+  Downloaded num-conv v0.2.2
+  Downloaded memchr v2.8.4
+  Downloaded synstructure v0.14.0
+  Downloaded percent-encoding v2.3.2
+  Downloaded windows-implement v0.58.0
+  Downloaded litemap v0.8.3
+  Downloaded stable_deref_trait v1.2.1
+  Downloaded utf8_iter v1.1.0
+  Downloaded itoa v1.0.19
+  Downloaded thiserror-impl v2.0.27
+  Downloaded utf_types v1.0.0
+  Downloaded windows-targets v0.52.6
+  Downloaded windows-version v0.1.7
+  Downloaded serde_core v1.0.230
+  Downloaded icu_properties v2.4.0
+  Downloaded idna_adapter v1.2.2
+  Downloaded windows-link v0.2.1
+  Downloaded zerofrom v0.1.8
+  Downloaded potential_utf v0.1.6
+  Downloaded zerovec-derive v0.11.7
+  Downloaded raw-window-handle v0.6.2
+  Downloaded thiserror v1.0.69
+  Downloaded webview2-com v0.34.0
+  Downloaded webview2-com-macros v0.8.1
+  Downloaded windows-interface v0.58.0
+  Downloaded windows-result v0.2.0
+  Downloaded windows-strings v0.1.0
+  Downloaded zerofrom-derive v0.1.8
+  Downloaded icu_provider v2.4.0
+  Downloaded lazy_static v1.5.1
+  Downloaded parking_lot v0.12.5
+  Downloaded thiserror-impl v1.0.69
+  Downloaded time-macros v0.2.32
+  Downloaded tinystr v0.8.5
+  Downloaded unicode-ident v1.0.27
+  Downloaded windows-core v0.58.0
+  Downloaded yoke v0.8.4
+  Downloaded parking_lot_core v0.9.12
+  Downloaded proc-macro2 v1.0.113
+  Downloaded serde v1.0.230
+  Downloaded shine-rs v0.1.5
+  Downloaded url v2.5.9
+  Downloaded zerotrie v0.2.5
+  Downloaded zerovec v0.11.9
+  Downloaded syn v3.0.12
+  Downloaded unicode-segmentation v1.14.0
+  Downloaded http v1.6.0
+  Downloaded idna v1.1.0
+  Downloaded icu_properties_data v2.4.0
+  Downloaded serde_json v1.0.157
+  Downloaded wry v0.48.1
+  Downloaded icu_normalizer v2.4.0
+  Downloaded time v0.3.55
+  Downloaded syn v2.0.119
+  Downloaded libc v0.2.192
+  Downloaded windows_x86_64_msvc v0.52.6
+  Downloaded tao v0.31.1
+  Downloaded webview2-com-sys v0.34.0
+  Downloaded windows v0.58.0
+   Compiling proc-macro2 v1.0.113
+   Compiling quote v1.0.47
+   Compiling unicode-ident v1.0.27
+   Compiling stable_deref_trait v1.2.1
+   Compiling windows_x86_64_msvc v0.52.6
+   Compiling utf_types v1.0.0
+   Compiling writeable v0.6.4
+   Compiling thiserror v1.0.69
+   Compiling litemap v0.8.3
+   Compiling windows-targets v0.52.6
+   Compiling windows-result v0.2.0
+   Compiling utf8_iter v1.1.0
+   Compiling icu_properties_data v2.4.0
+   Compiling smallvec v1.16.7
+   Compiling icu_normalizer_data v2.4.0
+   Compiling windows-strings v0.1.0
+   Compiling windows-link v0.2.1
+   Compiling version_check v0.9.5
+   Compiling parking_lot_core v0.9.12
+   Compiling crossbeam-utils v0.8.23
+   Compiling time-core v0.1.9
+   Compiling num-conv v0.2.2
+   Compiling cookie v0.18.4
+   Compiling syn v3.0.12
+   Compiling syn v2.0.119
+   Compiling time-macros v0.2.32
+   Compiling serde_core v1.0.230
+   Compiling zmij v1.0.23
+   Compiling deranged v0.5.9
+   Compiling itoa v1.0.19
+   Compiling thiserror v2.0.27
+   Compiling powerfmt v0.2.1
+   Compiling synstructure v0.14.0
+   Compiling libc v0.2.192
+   Compiling cfg-if v1.0.5
+   Compiling scopeguard v1.2.0
+   Compiling percent-encoding v2.3.2
+   Compiling form_urlencoded v1.2.3
+   Compiling lock_api v0.4.14
+   Compiling time v0.3.55
+   Compiling zerofrom-derive v0.1.8
+   Compiling yoke-derive v0.8.4
+   Compiling zerovec-derive v0.11.7
+   Compiling zerofrom v0.1.8
+   Compiling displaydoc v0.2.7
+   Compiling yoke v0.8.4
+   Compiling thiserror-impl v1.0.69
+   Compiling zerotrie v0.2.5
+   Compiling zerovec v0.11.9
+   Compiling windows-implement v0.58.0
+   Compiling tinystr v0.8.5
+   Compiling potential_utf v0.1.6
+   Compiling icu_locale_core v2.4.0
+   Compiling icu_collections v2.4.0
+   Compiling windows-interface v0.58.0
+   Compiling webview2-com-sys v0.34.0
+   Compiling webview2-com-macros v0.8.1
+   Compiling thiserror-impl v2.0.27
+   Compiling windows-core v0.58.0
+   Compiling icu_provider v2.4.0
+   Compiling icu_normalizer v2.4.0
+   Compiling icu_properties v2.4.0
+   Compiling windows v0.58.0
+   Compiling windows-version v0.1.7
+   Compiling lazy_static v1.5.1
+   Compiling wry v0.48.1
+   Compiling once_cell v1.21.4
+   Compiling log v0.4.35
+   Compiling bytes v1.12.2
+   Compiling serde_json v1.0.157
+   Compiling idna_adapter v1.2.2
+   Compiling idna v1.1.0
+   Compiling raw-window-handle v0.6.2
+   Compiling dpi v0.1.2
+   Compiling url v2.5.9
+   Compiling http v1.6.0
+   Compiling crossbeam-channel v0.5.17
+   Compiling parking_lot v0.12.5
+   Compiling memchr v2.8.4
+   Compiling bitflags v2.13.3
+   Compiling dunce v1.0.5
+   Compiling unicode-segmentation v1.14.0
+   Compiling hound v3.5.1
+   Compiling shine-rs v0.1.5
+   Compiling base64 v0.22.1
+   Compiling tao v0.31.1
+   Compiling webview2-com v0.34.0
+   Compiling ytm-radio v0.1.0 (D:\a\super-ytm-radio-cyberpunk\super-ytm-radio-cyberpunk)
+warning: use of deprecated method `std::sync::atomic::Atomic::<u32>::fetch_update`: renamed to `try_update` for consistency
+   --> src\stream.rs:151:45
+    |
+151 |         if let Ok(frame) = self.fade_frames.fetch_update(Ordering::Relaxed, Ordering::Relaxed, step) {
+    |                                             ^^^^^^^^^^^^
+    |
+    = note: `#[warn(deprecated)]` on by default
+help: replace the use of the deprecated method
+    |
+151 -         if let Ok(frame) = self.fade_frames.fetch_update(Ordering::Relaxed, Ordering::Relaxed, step) {
+151 +         if let Ok(frame) = self.fade_frames.try_update(Ordering::Relaxed, Ordering::Relaxed, step) {
+    |
+
+warning: `ytm-radio` (bin "ytm-radio" test) generated 1 warning (run `cargo fix --bin "ytm-radio" -p ytm-radio --tests` to apply 1 suggestion)
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 15s
+     Running unittests src\main.rs (target\debug\build\ytm-radio/f4be083818ffa9d5\out\ytm_radio-f4be083818ffa9d5.exe)
+
+running 17 tests
+test stream::tests::fade_curve_starts_silent_ends_full_and_never_dips ... ok
+test stream::tests::busy_port_is_reported_not_fatal ... ok
+test stream::tests::connecting_restarts_the_fade ... ok
+test stream::tests::framer_resyncs_after_garbage_and_split_headers ... ok
+test stream::tests::pop_frame_fades_in_and_a_new_listener_fades_in_again ... ok
+test stream::tests::framer_recuts_misaligned_encoder_output_into_whole_frames ... ok
+test stream::tests::listener_count_follows_connections ... ok
+test stream::tests::push_live_never_blocks_and_keeps_the_newest_samples_in_pairs ... ok
+test stream::tests::preroll_is_whole_valid_frames ... ok
+test tests::known_commands_run ... ok
+test tests::open_refuses_anything_else ... ok
+test tests::open_takes_a_playlist_id ... ok
+test tests::page_message_sets_the_opened_playlist ... ok
+test tests::state_line_ends_with_the_opened_playlist ... ok
+test stream::tests::preroll_comes_first_on_the_wire ... ok
+test stream::tests::serves_mp3 ... ok
+test stream::tests::every_client_starts_on_a_frame_header_whenever_it_joins ... ok
+
+test result: ok. 17 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.50s
+
